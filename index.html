@@ -216,7 +216,7 @@
     </div>
     <div class="field">
       <label>Tốc độ</label>
-      <input type="range" id="rate" min="0.5" max="3" step="0.1" value="1">
+      <input type="range" id="rate" min="0.5" max="3" step="0.05" value="1">
       <span class="val" id="rateVal">1.0x</span>
     </div>
     <div class="seg" id="speedSeg" style="margin:-2px 0 4px;flex-wrap:wrap">
@@ -872,7 +872,7 @@ function setMediaMeta(){
   }catch(e){}
 }
 
-function speakDevice(i, text){
+function speakDevice(i, text, tries=0){
   currentEngine='device';
   try{ audioEl.ontimeupdate=null; }catch(e){}
   const u = new SpeechSynthesisUtterance(text);
@@ -880,10 +880,24 @@ function speakDevice(i, text){
   if(v){ u.voice=v; u.lang=v.lang; } else u.lang='vi-VN';
   u.rate = parseFloat(el.rate.value)||1;
   u.pitch = parseFloat(el.pitch.value)||1;
-  u.onend = ()=>{ if(state.reading && !u.__stopped) speakSentence(i+1); };
+  // Chỉ câu đang là câu hiện tại mới được chuyển tiếp: tránh 1 câu bị nhảy 2 lần
+  // (onend của câu cũ đến muộn hoặc onerror + onend cùng lúc) → mất câu.
+  let settled=false;
+  u.onend = ()=>{
+    if(settled || curUtter!==u || u.__stopped) return;
+    settled=true;
+    if(state.reading) speakSentence(i+1);
+  };
   u.onerror = (ev)=>{
-    if(ev.error==='interrupted'||ev.error==='canceled') return;
-    if(state.reading) setTimeout(()=>speakSentence(i+1), 50);
+    if(ev.error==='interrupted'||ev.error==='canceled') return;   // do chính mình huỷ, bỏ qua
+    if(settled || curUtter!==u || !state.reading) return;
+    settled=true;
+    // Lỗi giọng: thử lại đúng câu này (tối đa 2 lần) thay vì nhảy bỏ câu lặng lẽ
+    if(tries<2){ setTimeout(()=>{ if(state.reading) speakDevice(i, text, tries+1); }, 300); }
+    else {
+      setStatus('Không đọc được câu '+(i+1)+' ('+ev.error+') — bỏ qua câu này.', 'err');
+      setTimeout(()=>{ if(state.reading) speakSentence(i+1); }, 50);
+    }
   };
   curUtter=u;
   try{ synth.cancel(); }catch(e){}
@@ -1099,11 +1113,11 @@ el.voiceTest.addEventListener('click',()=>{
   u.rate=parseFloat(el.rate.value)||1; u.pitch=parseFloat(el.pitch.value)||1;
   synth.speak(u);
 });
-el.rate.addEventListener('input',()=>{ el.rateVal.textContent=parseFloat(el.rate.value).toFixed(1)+'x'; store.set('rate', el.rate.value); syncSpeedSeg(); });
+el.rate.addEventListener('input',()=>{ el.rateVal.textContent=parseFloat(el.rate.value).toFixed(2).replace(/0$/,'')+'x'; store.set('rate', el.rate.value); syncSpeedSeg(); });
 el.rate.addEventListener('change', restartCurrentIfReading);
 el.speedSeg.addEventListener('click',e=>{
   const s=e.target.dataset.s; if(!s) return;
-  el.rate.value=s; el.rateVal.textContent=parseFloat(s).toFixed(1)+'x'; store.set('rate', s);
+  el.rate.value=s; el.rateVal.textContent=parseFloat(s).toFixed(2).replace(/0$/,'')+'x'; store.set('rate', s);
   syncSpeedSeg(); restartCurrentIfReading();
 });
 el.pitch.addEventListener('input',()=>{ el.pitchVal.textContent=parseFloat(el.pitch.value).toFixed(1); store.set('pitch', el.pitch.value); });
@@ -1522,7 +1536,7 @@ el.btnManual.addEventListener('click',()=>{
 
 // khôi phục cài đặt đã lưu
 (function initSettings(){
-  el.rate.value=store.get('rate','1'); el.rateVal.textContent=parseFloat(el.rate.value).toFixed(1)+'x';
+  el.rate.value=store.get('rate','1'); el.rateVal.textContent=parseFloat(el.rate.value).toFixed(2).replace(/0$/,'')+'x';
   el.pitch.value=store.get('pitch','1'); el.pitchVal.textContent=parseFloat(el.pitch.value).toFixed(1);
   const f=store.get('font','20'); el.fontSize.value=f; el.fontVal.textContent=f;
   document.documentElement.style.setProperty('--fz', f+'px');
