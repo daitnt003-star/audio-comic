@@ -328,7 +328,7 @@
    - Đọc bằng Web Speech API, tự next chương
    ============================================================ */
 
-const APP_VERSION = '3.10';   // tăng mỗi lần cập nhật để biết đang chạy bản nào
+const APP_VERSION = '3.11';   // tăng mỗi lần cập nhật để biết đang chạy bản nào
 const $ = id => document.getElementById(id);
 const el = {
   url:$('urlInput'), load:$('btnLoad'), status:$('status'),
@@ -875,7 +875,10 @@ function setMediaMeta(){
 function speakDevice(i, text, tries=0){
   currentEngine='device';
   try{ audioEl.ontimeupdate=null; }catch(e){}
-  const u = new SpeechSynthesisUtterance(text);
+  // Bỏ dấu gạch đầu dòng (- – —) ở đầu câu khi ĐỌC: nhiều giọng máy bỏ qua
+  // cả câu bắt đầu bằng dấu này. Màn hình vẫn hiện nguyên văn.
+  const spoken = text.replace(/^[\s\-–—•*]+/, '') || text;
+  const u = new SpeechSynthesisUtterance(spoken);
   const v = getVoice();
   if(v){ u.voice=v; u.lang=v.lang; } else u.lang='vi-VN';
   u.rate = parseFloat(el.rate.value)||1;
